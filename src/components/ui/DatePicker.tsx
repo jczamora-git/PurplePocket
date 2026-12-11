@@ -36,7 +36,7 @@ export interface DatePickerProps {
   containerStyle?: ViewStyle;
 }
 
-function DatePickerStepContent({
+export function DatePickerStepContent({
   initialValue,
   allowClear,
   onSelect,

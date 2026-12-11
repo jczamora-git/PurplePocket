@@ -13,6 +13,8 @@ import {
   deleteWalletRecord,
   loadPersistedWallets,
   saveReserveState,
+  saveTransactionRecord,
+  saveTransactionsBulkRecords,
   saveWalletAdjustmentRecord,
   saveWalletRecord,
 } from '../services/walletRepository';
@@ -143,13 +145,14 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
 
   hydrateWallets: async () => {
     if (get().walletsHydrated) return;
-    const { wallets, adjustments, reserves, reserveHistory } =
+    const { wallets, adjustments, reserves, reserveHistory, transactions } =
       await loadPersistedWallets();
     set({
       wallets,
       walletAdjustments: adjustments,
       reserves,
       reserveHistory,
+      transactions,
       walletsHydrated: true,
     });
   },
@@ -317,8 +320,10 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         }
         return w;
       });
+      const createdTx: Transaction = { ...tx, id };
+      saveTransactionRecord(createdTx).catch(() => {});
       return {
-        transactions: [{ ...tx, id }, ...state.transactions],
+        transactions: [createdTx, ...state.transactions],
         wallets: updatedWallets,
       };
     }),
@@ -329,6 +334,7 @@ export const useFinanceStore = create<FinanceState>((set, get) => ({
         ...tx,
         id: `tx-bulk-${Date.now()}-${idx}`,
       }));
+      saveTransactionsBulkRecords(newOnes).catch(() => {});
       return {
         transactions: [...newOnes, ...state.transactions],
       };

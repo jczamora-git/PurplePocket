@@ -1,9 +1,10 @@
-import { ChevronDown } from 'lucide-react-native';
+import { Calendar, ChevronDown } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { AppSheet } from '../ui/AppSheet';
 import { AppText } from '../ui/AppText';
+import { DatePickerStepContent } from '../ui/DatePicker';
 import { GridColumnConfig } from './types';
 
 export interface EditableCellProps {
@@ -26,6 +27,55 @@ export function EditableCell({
   const { colors, radii, sizes, spacing, typography } = useTheme();
 
   const stringValue = value !== undefined && value !== null ? String(value) : '';
+
+  if (column.type === 'date') {
+    return (
+      <>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${column.title}`}
+          onPress={() => setPickerOpen(true)}
+          style={[
+            styles.cell,
+            {
+              width: column.width,
+              height: sizes.gridRowHeight,
+              paddingHorizontal: spacing.sm,
+              borderRightColor: colors.divider,
+              borderColor: hasError ? colors.danger : 'transparent',
+              borderWidth: hasError ? 1 : 0,
+            },
+          ]}
+        >
+          <AppText
+            variant="caption"
+            tone={stringValue ? 'primary' : 'subtle'}
+            numberOfLines={1}
+            style={{ flex: 1 }}
+          >
+            {stringValue || column.placeholder || 'Select date'}
+          </AppText>
+          <Calendar size={12} color={colors.textMuted} />
+        </Pressable>
+
+        <AppSheet
+          visible={pickerOpen}
+          onClose={() => setPickerOpen(false)}
+          title="Date"
+          scrollable={false}
+        >
+          <DatePickerStepContent
+            initialValue={stringValue || undefined}
+            allowClear={!column.required}
+            onSelect={(next) => {
+              onChange(next ?? '');
+              setPickerOpen(false);
+            }}
+          />
+        </AppSheet>
+      </>
+    );
+  }
 
   if (column.type === 'select' && column.options) {
     const selected = column.options.find((o) => o.value === stringValue || o.label === stringValue);

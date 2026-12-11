@@ -1,26 +1,52 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format } from 'date-fns';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
   FileText,
+  Image as ImageIcon,
+  Plus,
+  RefreshCw,
   Repeat,
   Target,
+  Trash2,
+  X,
 } from 'lucide-react-native';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { z } from 'zod';
 import { useFinanceStore } from '../../stores/useFinanceStore';
 import { QuickAddActionType, useUIStore } from '../../stores/useUIStore';
 import { useTheme } from '../../theme';
+import { TransactionPhoto } from '../../types/finance';
+import {
+  MAX_EXPENSE_PHOTOS,
+  mergePhotosWithLimit,
+  movePhoto,
+  removePhotoAtIndex,
+  replacePhotoAtIndex,
+} from '../../utils/photoAttachments';
+import { deletePersistedPhoto, persistExpensePhoto } from '../../utils/photoStorage';
 import { CategorySelector, WalletSelector } from '../finance';
 import {
   AppSheetHost,
   SheetFormContainer,
   SheetOptionRow,
 } from '../sheet';
-import { AppButton, AppInput, DatePicker, MoneyInput } from '../ui';
+import { AppButton, AppInput, AppText, DatePicker, MoneyInput } from '../ui';
+
+const photoSchema = z.object({
+  id: z.string(),
+  uri: z.string(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  createdAt: z.string().optional(),
+});
 
 const txSchema = z.object({
   amount: z.string().refine((v) => !Number.isNaN(Number(v)) && Number(v) > 0, {
@@ -33,6 +59,7 @@ const txSchema = z.object({
   categoryId: z.string().optional(),
   subcategoryId: z.string().optional(),
   date: z.string().min(1),
+  photos: z.array(photoSchema).max(MAX_EXPENSE_PHOTOS).optional(),
 });
 
 type TxFormValues = z.infer<typeof txSchema>;
@@ -61,7 +88,11 @@ const planSchema = z.object({
 type PlanFormValues = z.infer<typeof planSchema>;
 
 export function QuickAddManager() {
-  const { colors, radii } = useTheme();
+  const { colors, radii, spacing } = useTheme();
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState<number | null>(null);
+  const transactions = useFinanceStore((s) => s.transactions);
   const {
     quickAddMenuOpen,
     activeQuickAddForm,
@@ -91,6 +122,7 @@ export function QuickAddManager() {
       categoryId: categories[0]?.id ?? '',
       subcategoryId: undefined,
       date: todayIso,
+      photos: [],
     },
   });
 
@@ -131,7 +163,10 @@ export function QuickAddManager() {
         categoryId: matchingCat?.id ?? '',
         subcategoryId: undefined,
         date: todayIso,
+        photos: [],
       });
+      setPhotoError(null);
+      setSelectedPhotoIdx(null);
     } else if (activeQuickAddForm === 'bill') {
       billForm.reset({
         title: '',
@@ -240,9 +275,169 @@ export function QuickAddManager() {
       toWalletId: type === 'transfer' ? toWallet?.id : undefined,
       toWalletName: type === 'transfer' ? toWallet?.name : undefined,
       date: values.date,
+      photos:
+        type === 'expense' && values.photos && values.photos.length > 0
+          ? values.photos
+          : undefined,
+      photoUri:
+        type === 'expense' && values.photos?.[0]?.uri ? values.photos[0].uri : undefined,
+      photoWidth:
+        type === 'expense' && values.photos?.[0]?.width
+          ? values.photos[0].width
+          : undefined,
+      photoHeight:
+        type === 'expense' && values.photos?.[0]?.height
+          ? values.photos[0].height
+          : undefined,
+      photoCreatedAt:
+        type === 'expense' && values.photos?.[0]?.createdAt
+          ? values.photos[0].createdAt
+          : undefined,
     });
     closeQuickAddForm();
   });
+
+  const deleteIfUnreferenced = (uri: string) => {
+    const isUsed = transactions.some(
+      (t) => t.photoUri === uri || t.photos?.some((p) => p.uri === uri)
+    );
+    if (!isUsed) {
+      deletePersistedPhoto(uri);
+    }
+  };
+
+  const handleAddPhotos = async (source: 'gallery' | 'camera') => {
+    const current = txForm.getValues('photos') ?? [];
+    const remaining = MAX_EXPENSE_PHOTOS - current.length;
+    if (remaining <= 0) {
+      setPhotoError(`Maximum of ${MAX_EXPENSE_PHOTOS} photos per expense reached.`);
+      return;
+    }
+
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      const perm =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!perm.granted) {
+        setPhotoError(
+          source === 'camera'
+            ? 'Camera permission is required to take a photo.'
+            : 'Photo library permission is required to select images.'
+        );
+        return;
+      }
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              quality: 0.8,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              allowsMultipleSelection: true,
+              selectionLimit: remaining,
+              quality: 0.8,
+            });
+
+      if (result.canceled || !result.assets?.length) {
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const persisted: TransactionPhoto[] = [];
+      for (const asset of result.assets) {
+        if (!asset?.uri) continue;
+        const durableUri = await persistExpensePhoto(asset.uri);
+        persisted.push({
+          id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          uri: durableUri,
+          width: asset.width,
+          height: asset.height,
+          createdAt: nowIso,
+        });
+      }
+
+      const merged = mergePhotosWithLimit(current, persisted, MAX_EXPENSE_PHOTOS);
+      txForm.setValue('photos', merged.photos);
+      if (merged.truncatedCount > 0) {
+        setPhotoError(
+          `Limit is ${MAX_EXPENSE_PHOTOS} photos. ${merged.truncatedCount} extra photo(s) were skipped.`
+        );
+      }
+    } catch {
+      setPhotoError('Unable to attach photo right now. Please try again.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handleReplacePhotoAt = async (index: number) => {
+    const current = txForm.getValues('photos') ?? [];
+    const target = current[index];
+    if (!target) return;
+
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setPhotoError('Photo library permission is required to replace a photo.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+      });
+      if (result.canceled || !result.assets?.length) return;
+      const asset = result.assets[0];
+      if (!asset?.uri) return;
+
+      const durableUri = await persistExpensePhoto(asset.uri);
+      const next = replacePhotoAtIndex(current, index, {
+        id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        uri: durableUri,
+        width: asset.width,
+        height: asset.height,
+        createdAt: new Date().toISOString(),
+      });
+      if (next !== current) {
+        deleteIfUnreferenced(target.uri);
+        txForm.setValue('photos', next);
+      }
+    } catch {
+      setPhotoError('Unable to replace photo right now.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handleRemovePhotoAt = (index: number) => {
+    const current = txForm.getValues('photos') ?? [];
+    const target = current[index];
+    if (target) {
+      deleteIfUnreferenced(target.uri);
+    }
+    const next = removePhotoAtIndex(current, index);
+    txForm.setValue('photos', next);
+    setSelectedPhotoIdx((prev) => {
+      if (prev === null) return null;
+      if (prev === index) return null;
+      return prev > index ? prev - 1 : prev;
+    });
+    setPhotoError(null);
+  };
+
+  const handleMovePhoto = (fromIndex: number, toIndex: number) => {
+    const current = txForm.getValues('photos') ?? [];
+    const next = movePhoto(current, fromIndex, toIndex);
+    txForm.setValue('photos', next);
+    setSelectedPhotoIdx(toIndex);
+  };
 
   const handleSubmitBill = billForm.handleSubmit((values) => {
     const wallet = wallets.find((w) => w.id === values.walletId);
@@ -459,6 +654,169 @@ export function QuickAddManager() {
               />
             )}
           />
+          {activeQuickAddForm === 'expense' ? (() => {
+            const attachedPhotos = txForm.watch('photos') ?? [];
+            const canAddMore = attachedPhotos.length < MAX_EXPENSE_PHOTOS;
+            return (
+              <View style={{ gap: spacing.xs }}>
+                <View style={styles.photoHeaderRow}>
+                  <AppText variant="captionMedium" tone="muted">
+                    Photos ({attachedPhotos.length}/{MAX_EXPENSE_PHOTOS})
+                  </AppText>
+                  <Pressable
+                    onPress={() => handleAddPhotos('camera')}
+                    disabled={photoBusy || !canAddMore}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Take photo with camera"
+                    style={[
+                      styles.cameraLink,
+                      { opacity: photoBusy || !canAddMore ? 0.45 : 1 },
+                    ]}
+                  >
+                    <Camera size={14} color={colors.primary} />
+                    <AppText variant="captionMedium" tone="brand" style={{ marginLeft: 4 }}>
+                      Camera
+                    </AppText>
+                  </Pressable>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.thumbStrip}
+                >
+                  {attachedPhotos.map((p, idx) => {
+                    const isSelected = selectedPhotoIdx === idx;
+                    return (
+                      <View key={p.id} style={styles.thumbWrap}>
+                        <Pressable
+                          onPress={() =>
+                            setSelectedPhotoIdx(isSelected ? null : idx)
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel={`Photo ${idx + 1} options`}
+                          style={[
+                            styles.thumbBox,
+                            {
+                              borderRadius: radii.md,
+                              borderColor: isSelected
+                                ? colors.primary
+                                : colors.borderSubtle,
+                              borderWidth: isSelected ? 2 : 1,
+                              backgroundColor: colors.surfaceSubtle,
+                            },
+                          ]}
+                        >
+                          <Image
+                            source={{ uri: p.uri }}
+                            style={styles.thumbImage}
+                            resizeMode="cover"
+                          />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => handleRemovePhotoAt(idx)}
+                          hitSlop={4}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Remove photo ${idx + 1}`}
+                          style={[
+                            styles.removeBadge,
+                            { backgroundColor: colors.textPrimary },
+                          ]}
+                        >
+                          <X size={11} color={colors.surface} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+
+                  {canAddMore ? (
+                    <Pressable
+                      onPress={() => handleAddPhotos('gallery')}
+                      disabled={photoBusy}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add photos from gallery"
+                      style={[
+                        styles.addTile,
+                        {
+                          borderRadius: radii.md,
+                          borderColor: colors.border,
+                          backgroundColor: colors.surfaceSubtle,
+                          opacity: photoBusy ? 0.6 : 1,
+                        },
+                      ]}
+                    >
+                      {attachedPhotos.length === 0 ? (
+                        <ImageIcon size={18} color={colors.primary} />
+                      ) : (
+                        <Plus size={18} color={colors.primary} />
+                      )}
+                      <AppText variant="label" tone="brand" style={{ marginTop: 4, fontSize: 10 }}>
+                        {photoBusy ? 'Loading' : 'Add Photo'}
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                </ScrollView>
+
+                {selectedPhotoIdx !== null && attachedPhotos[selectedPhotoIdx] ? (
+                  <View
+                    style={[
+                      styles.photoActionsBar,
+                      {
+                        backgroundColor: colors.surfaceSubtle,
+                        borderRadius: radii.md,
+                        padding: spacing.xs + 2,
+                      },
+                    ]}
+                  >
+                    <AppButton
+                      title="Replace"
+                      size="sm"
+                      variant="secondary"
+                      disabled={photoBusy}
+                      leftIcon={<RefreshCw size={13} color={colors.textPrimary} />}
+                      onPress={() => handleReplacePhotoAt(selectedPhotoIdx)}
+                    />
+                    {selectedPhotoIdx > 0 ? (
+                      <AppButton
+                        title="Left"
+                        size="sm"
+                        variant="ghost"
+                        leftIcon={<ChevronLeft size={14} color={colors.textPrimary} />}
+                        onPress={() =>
+                          handleMovePhoto(selectedPhotoIdx, selectedPhotoIdx - 1)
+                        }
+                      />
+                    ) : null}
+                    {selectedPhotoIdx < attachedPhotos.length - 1 ? (
+                      <AppButton
+                        title="Right"
+                        size="sm"
+                        variant="ghost"
+                        rightIcon={<ChevronRight size={14} color={colors.textPrimary} />}
+                        onPress={() =>
+                          handleMovePhoto(selectedPhotoIdx, selectedPhotoIdx + 1)
+                        }
+                      />
+                    ) : null}
+                    <AppButton
+                      title="Remove"
+                      size="sm"
+                      variant="danger"
+                      leftIcon={<Trash2 size={13} color={colors.danger} />}
+                      onPress={() => handleRemovePhotoAt(selectedPhotoIdx)}
+                    />
+                  </View>
+                ) : null}
+
+                {photoError ? (
+                  <AppText variant="caption" tone="expense">
+                    {photoError}
+                  </AppText>
+                ) : null}
+              </View>
+            );
+          })() : null}
           <AppButton title={formTitle} onPress={() => handleSubmitTx()} fullWidth />
         </SheetFormContainer>
       ) : null}
@@ -595,5 +953,56 @@ const styles = StyleSheet.create({
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  photoHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cameraLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  thumbStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  thumbWrap: {
+    position: 'relative',
+  },
+  thumbBox: {
+    width: 78,
+    height: 78,
+    overflow: 'hidden',
+  },
+  thumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  removeBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addTile: {
+    width: 78,
+    height: 78,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoActionsBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
   },
 });

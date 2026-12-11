@@ -55,6 +55,14 @@ export interface Subcategory {
   name: string;
 }
 
+export interface TransactionPhoto {
+  id: string;
+  uri: string;
+  width?: number;
+  height?: number;
+  createdAt?: string;
+}
+
 export interface Transaction {
   id: string;
   type: TransactionType;
@@ -72,6 +80,11 @@ export interface Transaction {
   date: string; // ISO date string YYYY-MM-DD or full ISO
   hasReceipt?: boolean;
   receiptLabel?: string;
+  photoUri?: string;
+  photoWidth?: number;
+  photoHeight?: number;
+  photoCreatedAt?: string;
+  photos?: TransactionPhoto[];
   isDraft?: boolean;
 }
 

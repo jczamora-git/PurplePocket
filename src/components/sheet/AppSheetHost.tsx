@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -36,29 +36,53 @@ export function AppSheetHost({
   const { colors, radii, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const backdropRef = useRef<React.ComponentRef<typeof View>>(null);
+
   const [stepStack, setStepStack] = useState<SheetStep[]>([]);
-  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState(0);
+  const [androidKeyboardPad, setAndroidKeyboardPad] = useState(0);
+  const [androidMaxHeight, setAndroidMaxHeight] = useState<number | null>(null);
 
   useEffect(() => {
     if (!visible) {
       setStepStack([]);
-      setAndroidKeyboardHeight(0);
+      setAndroidKeyboardPad(0);
+      setAndroidMaxHeight(null);
     }
   }, [visible]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
+
     const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
-      setAndroidKeyboardHeight(e.endCoordinates?.height ?? 0);
+      const keyboardTopY = e.endCoordinates?.screenY;
+      const keyboardHeight = e.endCoordinates?.height ?? 0;
+
+      if (backdropRef.current && typeof keyboardTopY === 'number' && keyboardTopY > 0) {
+        backdropRef.current.measureInWindow((_x, y, _w, h) => {
+          const backdropBottom = y + h;
+          const overlap = Math.max(0, Math.round(backdropBottom - keyboardTopY));
+          const usableHeight = Math.max(240, Math.round(keyboardTopY - insets.top - 16));
+          setAndroidKeyboardPad(overlap);
+          setAndroidMaxHeight(usableHeight);
+        });
+      } else if (keyboardHeight > 0) {
+        setAndroidKeyboardPad(keyboardHeight);
+        setAndroidMaxHeight(
+          Math.max(240, windowHeight - keyboardHeight - insets.top - 16)
+        );
+      }
     });
+
     const hideSub = Keyboard.addListener('keyboardDidHide', () => {
-      setAndroidKeyboardHeight(0);
+      setAndroidKeyboardPad(0);
+      setAndroidMaxHeight(null);
     });
+
     return () => {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [insets.top, windowHeight]);
 
   const push = useCallback((step: SheetStep) => {
     setStepStack((prev) => [...prev, step]);
@@ -91,11 +115,11 @@ export function AppSheetHost({
     ? activeSubStep.scrollable ?? true
     : scrollable;
 
-  // Smart adaptive maxHeight: never exceed safe area, fits short content tightly
-  const maxSheetHeight = Math.max(
-    220,
-    windowHeight - insets.top - 24 - (Platform.OS === 'android' ? androidKeyboardHeight : 0)
-  );
+  const defaultMaxHeight = Math.max(260, windowHeight - insets.top - 24);
+  const maxSheetHeight =
+    Platform.OS === 'android' && androidMaxHeight !== null
+      ? androidMaxHeight
+      : defaultMaxHeight;
 
   const handleRequestClose = () => {
     if (stepStack.length > 0) {
@@ -114,7 +138,11 @@ export function AppSheetHost({
       onRequestClose={handleRequestClose}
     >
       <SheetNavigatorContext.Provider value={navValue}>
-        <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+        <View
+          ref={backdropRef}
+          collapsable={false}
+          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+        >
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={onClose}
@@ -124,8 +152,8 @@ export function AppSheetHost({
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={[
               styles.keyboardWrap,
-              Platform.OS === 'android' && androidKeyboardHeight > 0
-                ? { paddingBottom: androidKeyboardHeight }
+              Platform.OS === 'android' && androidKeyboardPad > 0
+                ? { paddingBottom: androidKeyboardPad }
                 : null,
             ]}
           >
@@ -137,7 +165,7 @@ export function AppSheetHost({
                   borderTopLeftRadius: radii.xl,
                   borderTopRightRadius: radii.xl,
                   paddingBottom:
-                    Platform.OS === 'android' && androidKeyboardHeight > 0
+                    Platform.OS === 'android' && androidKeyboardPad > 0
                       ? spacing.sm
                       : Math.max(insets.bottom, spacing.lg),
                   maxHeight: maxSheetHeight,
@@ -165,10 +193,11 @@ export function AppSheetHost({
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
                     bounces={false}
+                    style={styles.scroll}
                     contentContainerStyle={{
                       paddingHorizontal: spacing.lg,
                       paddingTop: spacing.md,
-                      paddingBottom: spacing.sm,
+                      paddingBottom: spacing.md,
                     }}
                   >
                     {children}
@@ -193,10 +222,11 @@ export function AppSheetHost({
                       keyboardShouldPersistTaps="handled"
                       showsVerticalScrollIndicator={false}
                       bounces={false}
+                      style={styles.scroll}
                       contentContainerStyle={{
                         paddingHorizontal: spacing.lg,
                         paddingTop: spacing.md,
-                        paddingBottom: spacing.sm,
+                        paddingBottom: spacing.md,
                       }}
                     >
                       {activeSubStep.render()}
@@ -249,6 +279,9 @@ const styles = StyleSheet.create({
     display: 'none',
   },
   visibleWrap: {
+    flexShrink: 1,
+  },
+  scroll: {
     flexShrink: 1,
   },
 });

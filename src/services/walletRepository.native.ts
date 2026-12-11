@@ -1,8 +1,10 @@
 import * as SQLite from 'expo-sqlite';
-import { INITIAL_WALLETS } from '../data/mockFinanceData';
+import { INITIAL_TRANSACTIONS, INITIAL_WALLETS } from '../data/mockFinanceData';
 import {
   ReserveAllocation,
   ReserveHistoryEntry,
+  Transaction,
+  TransactionPhoto,
   Wallet,
   WalletAdjustment,
 } from '../types/finance';
@@ -72,7 +74,42 @@ function getDb(): SQLite.SQLiteDatabase {
       wallet_id TEXT PRIMARY KEY NOT NULL,
       migrated_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS transactions (
+      id TEXT PRIMARY KEY NOT NULL,
+      type TEXT NOT NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      category_id TEXT NOT NULL,
+      category_name TEXT NOT NULL,
+      subcategory_id TEXT,
+      subcategory_name TEXT,
+      wallet_id TEXT NOT NULL,
+      wallet_name TEXT NOT NULL,
+      to_wallet_id TEXT,
+      to_wallet_name TEXT,
+      date TEXT NOT NULL,
+      has_receipt INTEGER NOT NULL DEFAULT 0,
+      receipt_label TEXT,
+      photo_uri TEXT,
+      photo_width INTEGER,
+      photo_height INTEGER,
+      photo_created_at TEXT,
+      photos_json TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
   `);
+
+  try {
+    db.execSync('ALTER TABLE transactions ADD COLUMN photos_json TEXT;');
+  } catch {
+    // Column already exists on newer databases
+  }
 
   cachedDb = db;
   return db;
@@ -121,11 +158,46 @@ function insertHistoryStmt(db: SQLite.SQLiteDatabase, h: ReserveHistoryEntry) {
   );
 }
 
+function insertTransactionStmt(db: SQLite.SQLiteDatabase, tx: Transaction) {
+  const photosJson =
+    tx.photos && tx.photos.length > 0 ? JSON.stringify(tx.photos) : null;
+  const primaryPhoto = tx.photos?.[0];
+  db.runSync(
+    `INSERT OR REPLACE INTO transactions
+      (id, type, amount, title, description, category_id, category_name, subcategory_id, subcategory_name, wallet_id, wallet_name, to_wallet_id, to_wallet_name, date, has_receipt, receipt_label, photo_uri, photo_width, photo_height, photo_created_at, photos_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      tx.id,
+      tx.type,
+      tx.amount,
+      tx.title,
+      tx.description,
+      tx.categoryId,
+      tx.categoryName,
+      tx.subcategoryId ?? null,
+      tx.subcategoryName ?? null,
+      tx.walletId,
+      tx.walletName,
+      tx.toWalletId ?? null,
+      tx.toWalletName ?? null,
+      tx.date,
+      tx.hasReceipt ? 1 : 0,
+      tx.receiptLabel ?? null,
+      primaryPhoto?.uri ?? tx.photoUri ?? null,
+      primaryPhoto?.width ?? tx.photoWidth ?? null,
+      primaryPhoto?.height ?? tx.photoHeight ?? null,
+      primaryPhoto?.createdAt ?? tx.photoCreatedAt ?? null,
+      photosJson,
+    ]
+  );
+}
+
 export async function loadPersistedWallets(): Promise<{
   wallets: Wallet[];
   adjustments: WalletAdjustment[];
   reserves: ReserveAllocation[];
   reserveHistory: ReserveHistoryEntry[];
+  transactions: Transaction[];
 }> {
   const db = getDb();
   const rows = db.getAllSync<{
@@ -280,7 +352,82 @@ export async function loadPersistedWallets(): Promise<{
     reserveHistory = [...migration.newHistory, ...reserveHistory];
   }
 
-  return { wallets, adjustments, reserves, reserveHistory };
+  const seededRow = db.getFirstSync<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = 'transactions_seeded'"
+  );
+  const txRows = db.getAllSync<{
+    id: string;
+    type: Transaction['type'];
+    amount: number;
+    title: string;
+    description: string;
+    category_id: string;
+    category_name: string;
+    subcategory_id: string | null;
+    subcategory_name: string | null;
+    wallet_id: string;
+    wallet_name: string;
+    to_wallet_id: string | null;
+    to_wallet_name: string | null;
+    date: string;
+    has_receipt: number;
+    receipt_label: string | null;
+    photo_uri: string | null;
+    photo_width: number | null;
+    photo_height: number | null;
+    photo_created_at: string | null;
+    photos_json: string | null;
+  }>('SELECT * FROM transactions ORDER BY date DESC, rowid DESC');
+
+  let transactions: Transaction[];
+  if (txRows.length === 0 && !seededRow) {
+    db.withTransactionSync(() => {
+      INITIAL_TRANSACTIONS.forEach((t) => insertTransactionStmt(db, t));
+      db.runSync(
+        "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('transactions_seeded', '1')"
+      );
+    });
+    transactions = INITIAL_TRANSACTIONS;
+  } else {
+    transactions = txRows.map((t) => {
+      let parsedPhotos: TransactionPhoto[] | undefined;
+      if (t.photos_json) {
+        try {
+          const arr = JSON.parse(t.photos_json);
+          if (Array.isArray(arr) && arr.length > 0) {
+            parsedPhotos = arr as TransactionPhoto[];
+          }
+        } catch {
+          parsedPhotos = undefined;
+        }
+      }
+      return {
+        id: t.id,
+        type: t.type,
+        amount: t.amount,
+        title: t.title,
+        description: t.description,
+        categoryId: t.category_id,
+        categoryName: t.category_name,
+        subcategoryId: t.subcategory_id ?? undefined,
+        subcategoryName: t.subcategory_name ?? undefined,
+        walletId: t.wallet_id,
+        walletName: t.wallet_name,
+        toWalletId: t.to_wallet_id ?? undefined,
+        toWalletName: t.to_wallet_name ?? undefined,
+        date: t.date,
+        hasReceipt: t.has_receipt === 1,
+        receiptLabel: t.receipt_label ?? undefined,
+        photoUri: t.photo_uri ?? undefined,
+        photoWidth: t.photo_width ?? undefined,
+        photoHeight: t.photo_height ?? undefined,
+        photoCreatedAt: t.photo_created_at ?? undefined,
+        photos: parsedPhotos,
+      };
+    });
+  }
+
+  return { wallets, adjustments, reserves, reserveHistory, transactions };
 }
 
 export async function saveWalletRecord(wallet: Wallet): Promise<void> {
@@ -337,5 +484,18 @@ export async function saveReserveState(
     });
     updatedAllocations.forEach((r) => upsertReserveStmt(db, r));
     newHistoryEntries.forEach((h) => insertHistoryStmt(db, h));
+  });
+}
+
+export async function saveTransactionRecord(tx: Transaction): Promise<void> {
+  const db = getDb();
+  insertTransactionStmt(db, tx);
+}
+
+export async function saveTransactionsBulkRecords(txs: Transaction[]): Promise<void> {
+  if (txs.length === 0) return;
+  const db = getDb();
+  db.withTransactionSync(() => {
+    txs.forEach((t) => insertTransactionStmt(db, t));
   });
 }
