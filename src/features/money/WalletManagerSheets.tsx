@@ -27,6 +27,13 @@ import {
 import { useFinanceStore } from '../../stores/useFinanceStore';
 import { useTheme } from '../../theme';
 import { Wallet, WalletType } from '../../types/finance';
+import {
+  getWalletColor,
+  getWalletIconComponent,
+  getWalletSoftBg,
+  WALLET_COLOR_PALETTE,
+  WALLET_ICON_OPTIONS,
+} from '../../utils/walletAppearance';
 
 const WALLET_TYPE_OPTIONS: { label: string; value: WalletType }[] = [
   { label: 'Cash', value: 'cash' },
@@ -36,8 +43,131 @@ const WALLET_TYPE_OPTIONS: { label: string; value: WalletType }[] = [
   { label: 'Other', value: 'other' },
 ];
 
-const ACCENT_CHOICES = ['#9FA1FF', '#AEE2FF', '#D9F9DF', '#B5BAFF', '#F27A90'];
-const ICON_CHOICES = ['wallet', 'landmark', 'smartphone', 'vault', 'coins'];
+function WalletAppearancePicker({
+  name,
+  type,
+  accentColor,
+  icon,
+  onChangeColor,
+  onChangeIcon,
+}: {
+  name: string;
+  type: WalletType;
+  accentColor: string;
+  icon: string;
+  onChangeColor: (hex: string) => void;
+  onChangeIcon: (id: string) => void;
+}) {
+  const { colors, radii, spacing } = useTheme();
+  const safeColor = getWalletColor(accentColor);
+  const softBg = getWalletSoftBg(safeColor);
+  const PreviewIcon = getWalletIconComponent(icon, type);
+
+  return (
+    <View style={{ gap: spacing.md }}>
+      {/* Live Preview */}
+      <View
+        style={[
+          styles.previewRow,
+          {
+            backgroundColor: colors.surfaceSubtle,
+            borderRadius: radii.md,
+            padding: spacing.md,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.previewIconBox,
+            { backgroundColor: softBg, borderRadius: radii.pill },
+          ]}
+        >
+          <PreviewIcon size={18} color={safeColor} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0, marginLeft: spacing.sm }}>
+          <AppText variant="bodySemiBold" numberOfLines={1}>
+            {name.trim() || 'Account Preview'}
+          </AppText>
+          <AppText variant="caption" tone="muted" numberOfLines={1}>
+            {type.toUpperCase()}
+          </AppText>
+        </View>
+        <View style={[styles.previewDot, { backgroundColor: safeColor }]} />
+      </View>
+
+      {/* Color Palette */}
+      <View style={{ gap: spacing.xs }}>
+        <AppText variant="captionMedium" tone="muted">
+          Account Color
+        </AppText>
+        <View style={styles.colorRow}>
+          {WALLET_COLOR_PALETTE.map((c) => {
+            const active = safeColor.toLowerCase() === c.hex.toLowerCase();
+            return (
+              <Pressable
+                key={c.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${c.label} color`}
+                onPress={() => onChangeColor(c.hex)}
+                style={[
+                  styles.colorDot,
+                  {
+                    backgroundColor: c.hex,
+                    borderColor: active ? colors.textPrimary : 'transparent',
+                    borderWidth: active ? 2.5 : 0,
+                  },
+                ]}
+              />
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Icon Grid */}
+      <View style={{ gap: spacing.xs }}>
+        <AppText variant="captionMedium" tone="muted">
+          Account Icon
+        </AppText>
+        <View style={styles.iconRow}>
+          {WALLET_ICON_OPTIONS.map((opt) => {
+            const active = icon === opt.id;
+            const IconComp = opt.Icon;
+            return (
+              <Pressable
+                key={opt.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${opt.label} icon`}
+                onPress={() => onChangeIcon(opt.id)}
+                style={[
+                  styles.iconTile,
+                  {
+                    borderRadius: radii.md,
+                    backgroundColor: active ? softBg : colors.surfaceSubtle,
+                    borderColor: active ? safeColor : colors.borderSubtle,
+                  },
+                ]}
+              >
+                <IconComp size={18} color={active ? safeColor : colors.textMuted} />
+                <AppText
+                  variant="label"
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 9,
+                    marginTop: 3,
+                    color: active ? safeColor : colors.textMuted,
+                  }}
+                >
+                  {opt.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </View>
+  );
+}
 
 export function CreateWalletSheet({
   visible,
@@ -132,53 +262,14 @@ export function CreateWalletSheet({
           onChangeText={setDescription}
         />
 
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="captionMedium" tone="muted">
-            Accent Color
-          </AppText>
-          <View style={styles.colorRow}>
-            {ACCENT_CHOICES.map((c) => (
-              <Pressable
-                key={c}
-                onPress={() => setAccentColor(c)}
-                style={[
-                  styles.colorDot,
-                  {
-                    backgroundColor: c,
-                    borderColor: accentColor === c ? colors.textPrimary : 'transparent',
-                    borderWidth: accentColor === c ? 2.5 : 0,
-                  },
-                ]}
-              />
-            ))}
-          </View>
-        </View>
-
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="captionMedium" tone="muted">
-            Icon Style
-          </AppText>
-          <View style={styles.iconRow}>
-            {ICON_CHOICES.map((ic) => (
-              <Pressable
-                key={ic}
-                onPress={() => setIcon(ic)}
-                style={[
-                  styles.iconChip,
-                  {
-                    borderRadius: radii.pill,
-                    backgroundColor: icon === ic ? colors.primarySoft : colors.surfaceSubtle,
-                    borderColor: icon === ic ? colors.primary : colors.borderSubtle,
-                  },
-                ]}
-              >
-                <AppText variant="captionMedium" tone={icon === ic ? 'brand' : 'muted'}>
-                  {ic}
-                </AppText>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+        <WalletAppearancePicker
+          name={name}
+          type={type}
+          accentColor={accentColor}
+          icon={icon}
+          onChangeColor={setAccentColor}
+          onChangeIcon={setIcon}
+        />
 
         <AppButton title="Create Wallet" onPress={handleSave} fullWidth />
       </SheetFormContainer>
@@ -201,6 +292,7 @@ function EditWalletStep({
   const [institution, setInstitution] = useState(wallet.institution ?? '');
   const [description, setDescription] = useState(wallet.description ?? '');
   const [accentColor, setAccentColor] = useState(wallet.accentColor);
+  const [icon, setIcon] = useState(wallet.icon || 'wallet');
   const [error, setError] = useState<string | null>(null);
 
   const handleSave = () => {
@@ -210,6 +302,7 @@ function EditWalletStep({
       institution,
       description,
       accentColor,
+      icon,
     });
     if (!res.ok) {
       setError(res.error ?? 'Unable to update wallet');
@@ -242,27 +335,14 @@ function EditWalletStep({
         value={description}
         onChangeText={setDescription}
       />
-      <View style={{ gap: spacing.xs }}>
-        <AppText variant="captionMedium" tone="muted">
-          Accent Color
-        </AppText>
-        <View style={styles.colorRow}>
-          {ACCENT_CHOICES.map((c) => (
-            <Pressable
-              key={c}
-              onPress={() => setAccentColor(c)}
-              style={[
-                styles.colorDot,
-                {
-                  backgroundColor: c,
-                  borderColor: accentColor === c ? colors.textPrimary : 'transparent',
-                  borderWidth: accentColor === c ? 2.5 : 0,
-                },
-              ]}
-            />
-          ))}
-        </View>
-      </View>
+      <WalletAppearancePicker
+        name={name}
+        type={type}
+        accentColor={accentColor}
+        icon={icon}
+        onChangeColor={setAccentColor}
+        onChangeIcon={setIcon}
+      />
       <AppButton title="Save Changes" onPress={handleSave} fullWidth />
     </SheetFormContainer>
   );
@@ -528,6 +608,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+  },
+  previewIconBox: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  previewDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    flexShrink: 0,
+  },
   colorDot: {
     width: 30,
     height: 30,
@@ -538,9 +636,12 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-  iconChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  iconTile: {
+    width: 60,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
   },
   actionsWrap: {

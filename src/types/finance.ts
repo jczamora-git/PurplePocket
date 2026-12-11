@@ -135,3 +135,51 @@ export interface FinancialPlan {
 
 export type CurrencyCode = 'PHP' | 'USD' | 'EUR' | 'JPY' | 'SGD';
 export type DateFormatPreference = 'MMM d, yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd';
+
+export type ReservePurposeType =
+  | 'bill'
+  | 'emergency'
+  | 'goal'
+  | 'purchase'
+  | 'custom';
+
+export type ReserveStatus = 'active' | 'released' | 'reallocated';
+
+export interface ReserveAllocation {
+  id: string;
+  walletId: string;
+  name: string;
+  purposeType: ReservePurposeType;
+  amount: number;
+  icon: string;
+  accentColor: string;
+  linkedBillId?: string;
+  linkedGoalId?: string;
+  targetDate?: string;
+  notes?: string;
+  status: ReserveStatus;
+  isLegacy?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReserveHistoryAction =
+  | 'created'
+  | 'updated'
+  | 'increased'
+  | 'decreased'
+  | 'released_partial'
+  | 'released_full'
+  | 'reallocated'
+  | 'migrated';
+
+export interface ReserveHistoryEntry {
+  id: string;
+  allocationId: string;
+  walletId: string;
+  action: ReserveHistoryAction;
+  amountDelta: number;
+  resultingAmount: number;
+  note?: string;
+  createdAt: string;
+}

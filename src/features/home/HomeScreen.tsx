@@ -12,8 +12,9 @@ import {
   Wallet as WalletIcon,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import {
+  AccountRow,
   BalanceHero,
   CurrencyText,
   GoalProgressCard,
@@ -22,7 +23,6 @@ import {
   QuickOverviewGrid,
   SpendingBarChartCard,
   TransactionRow,
-  WalletCard,
 } from '../../components/finance';
 import { AppScreen, SectionHeader } from '../../components/layout';
 import {
@@ -50,7 +50,6 @@ function getGreeting(): string {
 export function HomeScreen() {
   const router = useRouter();
   const { colors, radii, sizes, spacing } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
   const [overviewPeriod, setOverviewPeriod] = useState<FinancialPeriod>('monthly');
   const [chartPeriod, setChartPeriod] = useState<FinancialPeriod>('daily');
 
@@ -66,8 +65,7 @@ export function HomeScreen() {
   const bills = useFinanceStore((s) => s.bills);
   const expectedIncome = useFinanceStore((s) => s.expectedIncome);
   const plans = useFinanceStore((s) => s.plans);
-
-  const carouselCardWidth = Math.min(184, Math.max(154, Math.round((windowWidth - 48) * 0.46)));
+  const previewWallets = wallets.slice(0, 3);
 
   const totals = useMemo(() => {
     const total = wallets.reduce((acc, w) => acc + w.balance, 0);
@@ -203,29 +201,23 @@ export function HomeScreen() {
           onPeriodChange={setChartPeriod}
         />
 
-        {/* Wallets Carousel */}
+        {/* Accounts Preview */}
         <View>
           <SectionHeader
-            title="Wallets"
-            actionLabel="Manage"
+            title="Accounts"
+            actionLabel="View All"
             onActionPress={() => router.push('/(tabs)/money')}
           />
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.carouselScroll}
-            contentContainerStyle={styles.walletCarousel}
-          >
-            {wallets.map((w) => (
-              <WalletCard
+          <AppCard variant="outlined" padding="none" style={styles.listCard}>
+            {previewWallets.map((w, idx) => (
+              <AccountRow
                 key={w.id}
                 wallet={w}
-                compact
-                style={{ width: carouselCardWidth }}
+                showDivider={idx < previewWallets.length - 1}
                 onPress={() => router.push('/(tabs)/money')}
               />
             ))}
-          </ScrollView>
+          </AppCard>
         </View>
 
         {/* Recent Transactions */}
@@ -382,16 +374,6 @@ const styles = StyleSheet.create({
   quickActionsRow: {
     flexDirection: 'row',
     gap: 10,
-  },
-  carouselScroll: {
-    flexGrow: 0,
-    marginHorizontal: -16,
-  },
-  walletCarousel: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 2,
   },
   listCard: {
     overflow: 'hidden',

@@ -1,8 +1,8 @@
-import { Landmark, Smartphone, Vault, Wallet as WalletIcon } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, View, ViewStyle } from 'react-native';
 import { useTheme } from '../../theme';
 import { Wallet } from '../../types/finance';
+import { getWalletAppearance } from '../../utils/walletAppearance';
 import { AppCard } from '../ui/AppCard';
 import { AppText } from '../ui/AppText';
 import { CurrencyText } from './CurrencyText';
@@ -17,15 +17,7 @@ export interface WalletCardProps {
 export function WalletCard({ wallet, onPress, compact = false, style }: WalletCardProps) {
   const { colors, radii, spacing } = useTheme();
   const available = Math.max(0, wallet.balance - wallet.reservedBalance);
-
-  const Icon =
-    wallet.type === 'bank'
-      ? Landmark
-      : wallet.type === 'ewallet'
-      ? Smartphone
-      : wallet.type === 'savings'
-      ? Vault
-      : WalletIcon;
+  const { color: walletColor, softBg, Icon } = getWalletAppearance(wallet);
 
   return (
     <AppCard
@@ -47,7 +39,7 @@ export function WalletCard({ wallet, onPress, compact = false, style }: WalletCa
         <View
           style={[
             styles.accentBar,
-            { backgroundColor: wallet.accentColor || colors.primary },
+            { backgroundColor: walletColor },
           ]}
         />
         <View style={styles.header}>
@@ -55,12 +47,12 @@ export function WalletCard({ wallet, onPress, compact = false, style }: WalletCa
             style={[
               styles.iconBox,
               {
-                backgroundColor: colors.surfaceSubtle,
+                backgroundColor: softBg,
                 borderRadius: radii.pill,
               },
             ]}
           >
-            <Icon size={16} color={colors.textPrimary} />
+            <Icon size={16} color={walletColor} />
           </View>
           <View style={styles.titleWrap}>
             <AppText variant="bodySemiBold" numberOfLines={1} ellipsizeMode="tail">

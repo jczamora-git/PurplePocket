@@ -5,6 +5,7 @@ import { useFinanceStore } from '../../stores/useFinanceStore';
 import { useTheme } from '../../theme';
 import { formatCurrency } from '../../utils/format';
 import { usePreferencesStore } from '../../stores/usePreferencesStore';
+import { getWalletAppearance } from '../../utils/walletAppearance';
 import { useSheetNavigator } from '../sheet/SheetContext';
 import { SheetOptionRow } from '../sheet/SheetOptionRow';
 import { AppText } from '../ui/AppText';
@@ -54,21 +55,38 @@ export function WalletSelector({
               scrollable: visible.length > 6,
               render: () => (
                 <View style={{ gap: spacing.xs }}>
-                  {visible.map((w) => (
-                    <SheetOptionRow
-                      key={w.id}
-                      title={w.name}
-                      subtitle={`${w.institution ?? w.type.toUpperCase()} · ${formatCurrency(
-                        w.balance,
-                        { currency, hideBalance: hideBalances }
-                      )}`}
-                      selected={w.id === selectedId}
-                      onPress={() => {
-                        onSelect(w.id);
-                        sheetNav.pop();
-                      }}
-                    />
-                  ))}
+                  {visible.map((w) => {
+                    const { color: wColor, softBg, Icon } = getWalletAppearance(w);
+                    return (
+                      <SheetOptionRow
+                        key={w.id}
+                        title={w.name}
+                        subtitle={`${w.institution ?? w.type.toUpperCase()} · ${formatCurrency(
+                          w.balance,
+                          { currency, hideBalance: hideBalances }
+                        )}`}
+                        leading={
+                          <View
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: radii.pill,
+                              backgroundColor: softBg,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Icon size={16} color={wColor} />
+                          </View>
+                        }
+                        selected={w.id === selectedId}
+                        onPress={() => {
+                          onSelect(w.id);
+                          sheetNav.pop();
+                        }}
+                      />
+                    );
+                  })}
                 </View>
               ),
             });

@@ -3,9 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   ArrowDownLeft,
-  Calendar as CalendarIcon,
   FileText,
-  Landmark,
   Plus,
   Repeat,
   Wallet as WalletIcon,
@@ -18,10 +16,11 @@ import {
   GridRowData,
 } from '../../components/data-grid';
 import {
+  AccountRow,
   CurrencyText,
+  MoneyCalendarView,
   QuickActionTile,
   TransactionRow,
-  WalletCard,
   WalletSelector,
 } from '../../components/finance';
 import { AppScreen, KeyboardAwareForm, ScreenHeader, SectionHeader } from '../../components/layout';
@@ -44,9 +43,11 @@ import { useUIStore } from '../../stores/useUIStore';
 import { useTheme } from '../../theme';
 import { BillPayable, ExpectedIncome } from '../../types/finance';
 import { formatDisplayDate } from '../../utils/format';
+import { getWalletAppearance } from '../../utils/walletAppearance';
+import { ReservesView } from './ReservesView';
 import { CreateWalletSheet, WalletDetailsSheet } from './WalletManagerSheets';
 
-type MoneySection = 'overview' | 'incoming' | 'bills' | 'wallets';
+type MoneySection = 'overview' | 'incoming' | 'bills' | 'wallets' | 'reserves';
 type MoneyView = 'cards' | 'sheet' | 'calendar';
 
 export function MoneyScreen() {
@@ -243,6 +244,7 @@ export function MoneyScreen() {
               { key: 'incoming', label: 'Incoming Money' },
               { key: 'bills', label: 'Bills & Payables' },
               { key: 'wallets', label: 'Wallets' },
+              { key: 'reserves', label: 'Reserves' },
             ] as { key: MoneySection; label: string }[]
           ).map((tab) => (
             <FilterChip
@@ -254,7 +256,7 @@ export function MoneyScreen() {
           ))}
         </ScrollView>
 
-        {section !== 'wallets' ? (
+        {section !== 'wallets' && section !== 'reserves' ? (
           <SegmentedControl
             size="sm"
             value={viewMode}
@@ -267,7 +269,9 @@ export function MoneyScreen() {
           />
         ) : null}
 
-        {viewMode === 'sheet' && section !== 'wallets' ? (
+        {section === 'reserves' ? (
+          <ReservesView />
+        ) : viewMode === 'sheet' && section !== 'wallets' ? (
           <FinanceDataGrid
             title={section === 'bills' ? 'Bills & Payables Sheet' : 'Expected Income Sheet'}
             columns={sheetColumns}
@@ -284,124 +288,99 @@ export function MoneyScreen() {
             })}
           />
         ) : viewMode === 'calendar' && section !== 'wallets' ? (
-          <View style={{ gap: spacing.sm }}>
-            <SectionHeader
-              title="Scheduled Cash Flow"
-              subtitle="Items with optional/no dates appear in Cards view"
-            />
-            {calendarItems.map((item) => {
-              const badge = getToneForMoneyStatus(item.status);
-              return (
-                <AppCard key={item.id} variant="elevated" padding="sm">
-                  <View style={styles.rowBetween}>
-                    <View style={[styles.rowCenter, { flex: 1, minWidth: 0, marginRight: spacing.sm }]}>
-                      <CalendarIcon size={16} color={colors.primary} style={{ flexShrink: 0 }} />
-                      <View style={{ flex: 1, minWidth: 0, marginLeft: spacing.sm }}>
-                        <AppText variant="bodySemiBold" numberOfLines={1} ellipsizeMode="tail">
-                          {item.title}
-                        </AppText>
-                        <AppText variant="caption" tone="muted" numberOfLines={1}>
-                          {formatDisplayDate(item.date, dateFormat)}
-                        </AppText>
-                      </View>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                      <CurrencyText amount={item.amount} showSign toneBySign variant="bodySemiBold" />
-                      <StatusBadge label={badge.label} tone={badge.tone} />
-                    </View>
-                  </View>
-                </AppCard>
-              );
-            })}
-          </View>
+          <MoneyCalendarView
+            bills={bills}
+            expectedIncome={expectedIncome}
+            onSelectBill={setSelectedBill}
+            onSelectIncome={setSelectedIncome}
+          />
         ) : (
           <View style={{ gap: spacing.sectionGap }}>
             {section === 'overview' ? (
               <View style={{ gap: spacing.md }}>
                 {/* Featured Wallet Card */}
-                {featuredWallet ? (
-                  <Pressable
-                    onPress={() => setSelectedWalletId(featuredWallet.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Manage ${featuredWallet.name}`}
-                  >
-                    <LinearGradient
-                      colors={[
-                        colors.gradientFeaturedStart,
-                        colors.gradientFeaturedMid,
-                        colors.gradientFeaturedEnd,
-                      ]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={[
-                        styles.featuredWallet,
-                        isDark ? shadows.none : shadows.card,
-                        { borderRadius: radii.xl, padding: spacing.xl },
-                      ]}
+                {featuredWallet ? (() => {
+                  const { gradient, Icon: FeaturedIcon } = getWalletAppearance(featuredWallet);
+                  return (
+                    <Pressable
+                      onPress={() => setSelectedWalletId(featuredWallet.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Manage ${featuredWallet.name}`}
                     >
-                      <View pointerEvents="none" style={styles.decorOrb} />
-                      <View style={styles.rowBetween}>
-                        <View style={{ flex: 1, minWidth: 0, marginRight: spacing.sm }}>
-                          <AppText
-                            variant="captionMedium"
-                            style={{ color: 'rgba(244, 242, 255, 0.8)' }}
-                            numberOfLines={1}
+                      <LinearGradient
+                        colors={gradient}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={[
+                          styles.featuredWallet,
+                          isDark ? shadows.none : shadows.card,
+                          { borderRadius: radii.xl, padding: spacing.xl },
+                        ]}
+                      >
+                        <View pointerEvents="none" style={styles.decorOrb} />
+                        <View style={styles.rowBetween}>
+                          <View style={{ flex: 1, minWidth: 0, marginRight: spacing.sm }}>
+                            <AppText
+                              variant="captionMedium"
+                              style={{ color: 'rgba(244, 242, 255, 0.84)' }}
+                              numberOfLines={1}
+                            >
+                              {featuredWallet.institution ?? featuredWallet.type.toUpperCase()}
+                            </AppText>
+                            <AppText
+                              variant="h3"
+                              style={{ color: '#FFFFFF', marginTop: 2 }}
+                              numberOfLines={1}
+                            >
+                              {featuredWallet.name}
+                            </AppText>
+                          </View>
+                          <View
+                            style={[
+                              styles.featuredIconWrap,
+                              { borderRadius: radii.pill },
+                            ]}
                           >
-                            {featuredWallet.institution ?? featuredWallet.type.toUpperCase()}
-                          </AppText>
-                          <AppText
-                            variant="h3"
-                            style={{ color: '#FFFFFF', marginTop: 2 }}
-                            numberOfLines={1}
-                          >
-                            {featuredWallet.name}
-                          </AppText>
+                            <FeaturedIcon size={18} color="#FFFFFF" />
+                          </View>
                         </View>
-                        <View
-                          style={[
-                            styles.featuredIconWrap,
-                            { borderRadius: radii.pill },
-                          ]}
-                        >
-                          <Landmark size={18} color="#FFFFFF" />
-                        </View>
-                      </View>
 
-                      <View style={{ marginTop: spacing.lg }}>
-                        <AppText
-                          variant="caption"
-                          style={{ color: 'rgba(244, 242, 255, 0.78)' }}
-                        >
-                          Available Balance
-                        </AppText>
-                        <CurrencyText
-                          amount={Math.max(
-                            0,
-                            featuredWallet.balance - featuredWallet.reservedBalance
-                          )}
-                          variant="display"
-                          style={{ color: '#FFFFFF', marginTop: 2 }}
-                        />
-                        {featuredWallet.reservedBalance > 0 ? (
+                        <View style={{ marginTop: spacing.lg }}>
                           <AppText
                             variant="caption"
-                            style={{
-                              color: 'rgba(244, 242, 255, 0.78)',
-                              marginTop: 4,
-                            }}
+                            style={{ color: 'rgba(244, 242, 255, 0.8)' }}
                           >
-                            Total{' '}
-                            <CurrencyText
-                              amount={featuredWallet.balance}
-                              variant="captionMedium"
-                              style={{ color: '#FFFFFF' }}
-                            />
+                            Available Balance
                           </AppText>
-                        ) : null}
-                      </View>
-                    </LinearGradient>
-                  </Pressable>
-                ) : null}
+                          <CurrencyText
+                            amount={Math.max(
+                              0,
+                              featuredWallet.balance - featuredWallet.reservedBalance
+                            )}
+                            variant="display"
+                            style={{ color: '#FFFFFF', marginTop: 2 }}
+                          />
+                          {featuredWallet.reservedBalance > 0 ? (
+                            <AppText
+                              variant="caption"
+                              style={{
+                                color: 'rgba(244, 242, 255, 0.8)',
+                                marginTop: 4,
+                              }}
+                            >
+                              Total{' '}
+                              <CurrencyText
+                                amount={featuredWallet.balance}
+                                variant="captionMedium"
+                                style={{ color: '#FFFFFF' }}
+                              />
+                            </AppText>
+                          ) : null}
+                        </View>
+                      </LinearGradient>
+                    </Pressable>
+                  );
+                })() : null}
 
                 {/* Wallet Switcher Pills */}
                 {wallets.length > 1 ? (
@@ -630,16 +609,17 @@ export function MoneyScreen() {
                   actionLabel="+ Add Wallet"
                   onActionPress={() => setAddWalletOpen(true)}
                 />
-                <View style={styles.walletGrid}>
-                  {activeWallets.map((w) => (
-                    <WalletCard
+                <AppCard variant="outlined" padding="none" style={{ overflow: 'hidden' }}>
+                  {activeWallets.map((w, idx) => (
+                    <AccountRow
                       key={w.id}
                       wallet={w}
-                      style={{ width: walletCardWidth }}
+                      showAvailability
+                      showDivider={idx < activeWallets.length - 1}
                       onPress={() => setSelectedWalletId(w.id)}
                     />
                   ))}
-                </View>
+                </AppCard>
 
                 {archivedWallets.length > 0 ? (
                   <>
@@ -648,19 +628,17 @@ export function MoneyScreen() {
                       subtitle="Excluded from new entry selectors"
                       style={{ marginTop: spacing.sm }}
                     />
-                    <View style={styles.walletGrid}>
-                      {archivedWallets.map((w) => (
-                        <WalletCard
+                    <AppCard variant="outlined" padding="none" style={{ overflow: 'hidden' }}>
+                      {archivedWallets.map((w, idx) => (
+                        <AccountRow
                           key={w.id}
                           wallet={w}
-                          style={{
-                            width: walletCardWidth,
-                            opacity: 0.7,
-                          }}
+                          showAvailability
+                          showDivider={idx < archivedWallets.length - 1}
                           onPress={() => setSelectedWalletId(w.id)}
                         />
                       ))}
-                    </View>
+                    </AppCard>
                   </>
                 ) : null}
               </View>

@@ -3,7 +3,6 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import '../global.css';
 import { QuickAddManager } from '../src/components/quick-add/QuickAddManager';
 import { useFinanceStore } from '../src/stores/useFinanceStore';
 import { ThemeProvider, useTheme } from '../src/theme';
